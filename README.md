@@ -3,8 +3,8 @@
 A [Telescope](https://github.com/nvim-telescope/telescope.nvim) extension for navigating the call hierarchy. It works
 through the attached LSP, so if the LSP doesn't offer call hierarchy,
 [Lua-ls](https://github.com/LuaLS/lua-language-server) I'm 👀 at you, this extension won't do anything by default.
-However, an optional reference-based fallback can be enabled (see [Config](#config) section) that uses LSP references to
-build the incoming call hierarchy when call hierarchy is not supported.
+However, an optional reference-based fallback can be enabled (see [Config](#config) section) that uses LSP references
+and definitions to build the incoming and outgoing call hierarchy when call hierarchy is not supported.
 
 ![image](https://github.com/user-attachments/assets/4120f28c-52f2-4c92-8c1e-147dd37efa25)
 
@@ -29,12 +29,12 @@ The following keymaps are set:
 | `i`  | `<c-m>` | Multi-expand several layers at once. Depends on the `multi-depth` setting how deep it will go, which defaults to 5 layers |
 | `i`  | `<c-h>` | Collapse the current node: the child calls are still found, just hidden in the finder window |
 | `i`  | `<c-t>` | Toggle the expanded state of the current node |
-| `i`  | `<c-s>` | Switch the direction of the Call hierarchy and toggle between incoming and outgoing calls (this is unavailable in reference fallback mode)|
+| `i`  | `<c-s>` | Switch the direction of the Call hierarchy and toggle between incoming and outgoing calls (in reference fallback mode, the LSP must support the other direction's method) |
 | `n`  | `e`, `l` or `→` | Expand the current node: this will recursively find all incoming calls of the current node. It will only go the next level deep though |
 | `n`  | `c`, `h` or `←` | Collapse the current node: the child calls are still found, just hidden in the finder window |
 | `n`  | `E` | Multi-expand several layers at once. Depends on the `multi-depth` setting how deep it will go, which defaults to 5 layers |
 | `n`  | `t` | Toggle the expanded state of the current node |
-| `n`  | `s` | Switch the direction of the Call hierarchy and toggle between incoming and outgoing calls (this is unavailable in reference fallback mode) |
+| `n`  | `s` | Switch the direction of the Call hierarchy and toggle between incoming and outgoing calls (in reference fallback mode, the LSP must support the other direction's method) |
 | `n`  | `d` | Goto the definition of the current node, not the place it is being called, which is what Telescope shows |
 | `n`  | `CR` | Navigate to the function call shown |
 | `n`  | `q` or `ESC` | Quit the Telescope finder |
@@ -177,7 +177,7 @@ of the settings. For Lazy, use the `opts` table below in your plugin spec. With 
         filter_start_insert = true, -- If filter mode is enabled, should the picker start in insert mode
         filter_include_children = true, -- If filter mode is enabled, should children of matched calls be retained?
         multi_depth_reference_fallback = 2, -- How many layers deep should a multi-expand go when using reference fallback?
-        enable_reference_fallback = false, -- Use LSP references as fallback when call hierarchy is not supported (incoming calls only)
+        enable_reference_fallback = false, -- Use LSP references / definitions as fallback when call hierarchy is not supported
         layout_strategy = "horizontal",
       },
     },
@@ -203,10 +203,11 @@ defaults are fine, then you settings will look like this:
 When an LSP doesn't support call hierarchy (e.g., Lua-ls), you can enable the reference-based fallback by setting
 `enable_reference_fallback = true`. This feature:
 
-- **Only works for incoming calls** (finding who calls a function)
-- Uses `textDocument/references` LSP method instead of `textDocument/prepareCallHierarchy`
+- Finds **incoming calls** with the `textDocument/references` LSP method instead of `textDocument/prepareCallHierarchy`
+- Finds **outgoing calls** by using Tree-sitter to find the calls in the function body, then the
+  `textDocument/definition` LSP method to resolve each callee
 - Shows "(Reference Fallback Mode)" in the picker title when active
-- Disables direction switching (the `s` keymap) since outgoing calls cannot be determined from references alone
+- Allows direction switching (the `s` keymap) if the LSP supports the method needed for the other direction
 - Supports recursive expansion using the `multi_depth_reference_fallback` setting (defaults to 2 layers)
 
 Caller identification requires an installed Tree-sitter parser for the language of each referenced file. When a
@@ -214,11 +215,17 @@ named containing function can be resolved, its references can be searched to exp
 parser is unavailable or no named containing function can be resolved, the reference remains a navigable leaf and
 is not searched recursively.
 
-Referenced files may be loaded into background buffers so Tree-sitter can parse them. This does not switch the
-current buffer or move the cursor.
+For outgoing calls, the node must be on a function's name, so its body can be found. Calls inside nested functions,
+including anonymous ones, belong to the nested function and are not listed, matching how incoming references are
+attributed. A callee whose definition is not a named function, or cannot be found, remains a navigable leaf and is not
+searched recursively.
 
-Note: The reference-based approach is less precise than true call hierarchy as it shows all references, not just
-function calls.
+Referenced and defining files may be loaded into background buffers so Tree-sitter can parse them. This does not
+switch the current buffer or move the cursor.
+
+Note: The reference-based approach is less precise than true call hierarchy. Incoming calls show all references, not
+just function calls. Outgoing calls only find calls that Tree-sitter recognises syntactically, so calls made indirectly
+(e.g. through a function stored in a variable or passed as an argument) may resolve to a leaf or be missed.
 
 # Development and testing
 
@@ -281,10 +288,11 @@ is mocked so responses can be delivered deterministically, including pending and
 Use `rawequal` when asserting object identity, since `test.expect.equality` compares structure.
 
 The suite covers cache identity/reuse, pending searches, call-site sorting/deduplication, recursion, tree rendering,
-depth-limited expansion, LSP completion/error handling, and loading the extension through Telescope. The
-`tests/spec/containing_function_spec.lua` cases also exercise real Lua parsing, background-buffer lookup and reparsing,
-anonymous functions, missing parsers, reference grouping, UTF-8/16/32 positions, root construction, and delayed LSP
-selection. It does not yet exercise an interactive picker or a real language server.
+depth-limited expansion, LSP completion/error handling, the incoming (references) and outgoing (definitions) reference
+fallback, and loading the extension through Telescope. The `tests/spec/containing_function_spec.lua` cases also
+exercise real Lua parsing, background-buffer lookup and reparsing, anonymous functions, missing parsers, reference
+grouping, collecting a function's own call sites for outgoing calls, UTF-8/16/32 positions, root construction, and
+delayed LSP selection. It does not yet exercise an interactive picker or a real language server.
 
 Only specs in `tests/spec/` are collected as tests; those specs and the test bootstrap/runner are linted and
 formatting-checked. New supported regression tests should go in `tests/spec/`.

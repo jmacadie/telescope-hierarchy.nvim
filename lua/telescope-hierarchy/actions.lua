@@ -5,6 +5,7 @@ local Path = require("plenary.path")
 
 local ui = require("telescope-hierarchy.ui")
 local state = require("telescope-hierarchy.state")
+local lsp = require("telescope-hierarchy.lsp")
 
 local M = {}
 M.expand = function(prompt_bufnr)
@@ -62,10 +63,8 @@ end
 
 M.switch = function(prompt_bufnr)
   local function f()
-    -- Check if we're using reference fallback
-    local using_fallback = state.get("using_fallback")
-    if using_fallback then
-      vim.notify("Direction switching is not available in Reference Fallback mode", vim.log.levels.WARN)
+    if state.get("using_fallback") and not lsp.fallback_can_switch() then
+      vim.notify("The LSP cannot provide the Reference Fallback in the other direction", vim.log.levels.WARN)
       return
     end
     local picker = actions_state.get_current_picker(prompt_bufnr)

@@ -209,4 +209,59 @@ for _, tree_direction in ipairs({ direction.INCOMING, direction.OUTGOING }) do
   end
 end
 
+T["delivers one empty definition batch without requests when no function is named at the position"] = function()
+  state.set("using_fallback", true)
+  state.set("direction", direction.OUTGOING)
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(bufnr, vim.fn.tempname() .. ".lua")
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local function caller()", "  work()", "end" })
+  vim.bo[bufnr].filetype = "lua"
+  local events = {}
+  -- A position in the body, not on the function name, must not search the body.
+  local body = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, position = { line = 1, character = 2 } }
+  lsp.get_calls(body, function(calls)
+    eq(calls, {})
+    table.insert(events, "batch")
+  end, function()
+    table.insert(events, "final")
+  end)
+  eq(events, { "batch", "final" })
+  eq(requests, {})
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end
+
+T["reports definition errors, keeps the callee as a leaf and completes once after out-of-order responses"] = function()
+  state.set("using_fallback", true)
+  state.set("direction", direction.OUTGOING)
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(bufnr, vim.fn.tempname() .. ".lua")
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local function caller()", "  one()", "  two()", "end" })
+  vim.bo[bufnr].filetype = "lua"
+  local uri = vim.uri_from_bufnr(bufnr)
+  local batches, finished = {}, 0
+  lsp.get_calls({ textDocument = { uri = uri }, position = { line = 0, character = 15 } }, function(calls)
+    table.insert(batches, calls)
+  end, function()
+    finished = finished + 1
+  end)
+  eq(#requests, 2)
+  eq(requests[1].method, "textDocument/definition")
+  eq(requests[1].bufnr, 17)
+  respond(2, nil, nil)
+  eq(finished, 0)
+  respond(1, { code = -32603, message = "failed" }, nil)
+  eq(finished, 1)
+  eq(notifications, { "failed" })
+  eq(#batches, 1)
+  local names = {}
+  for _, call in ipairs(batches[1]) do
+    eq(call._hierarchy_leaf, true)
+    eq(call.to.uri, uri)
+    eq(#call.fromRanges, 1)
+    table.insert(names, call.to.name)
+  end
+  eq(names, { "one", "two" })
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end
+
 return T

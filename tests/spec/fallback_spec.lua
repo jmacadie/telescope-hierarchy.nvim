@@ -271,4 +271,82 @@ T["ignores flat symbols and makes zero document-symbol requests per URI on each 
   eq(#requests, 2)
 end
 
+T["resolves outgoing calls through definitions and keeps unresolved callees as leaves"] = function()
+  local callee = buffer({ "local M = {}", "function M.helper()", "  deeper()", "end" })
+  local caller = buffer({
+    "local function caller()",
+    "  M.helper()",
+    "  print(1)",
+    "  M.helper()",
+    "  local function nested() hidden() end",
+    "end",
+  })
+  local callee_uri, caller_uri = vim.uri_from_bufnr(callee), vim.uri_from_bufnr(caller)
+  clients["textDocument/definition"] = clients["textDocument/references"]
+  vim.api.nvim_set_current_buf(caller)
+  vim.api.nvim_win_set_cursor(0, { 2, 2 })
+  new_tree(direction.OUTGOING)
+  eq(queries[2], { method = "textDocument/definition", bufnr = caller })
+  eq(state.get("using_fallback"), true)
+  -- Calls inside nested functions belong to those functions, so `hidden` is not requested.
+  eq(#requests, 3)
+  for index, position in ipairs({
+    { line = 1, character = 4 },
+    { line = 2, character = 2 },
+    { line = 3, character = 4 },
+  }) do
+    eq(requests[index].method, "textDocument/definition")
+    eq(requests[index].params, { textDocument = { uri = caller_uri }, position = position })
+  end
+  local helper_name = reference(callee_uri, 1, 11)
+  reply(1, helper_name)
+  reply(2, nil)
+  eq(completed, 0)
+  reply(3, { { targetUri = callee_uri, targetRange = helper_name.range, targetSelectionRange = helper_name.range } })
+  eq(completed, 1)
+
+  eq(#root.children, 3)
+  local helpers, prints = {}, {}
+  for _, child in ipairs(root.children) do
+    eq(child.filename, vim.api.nvim_buf_get_name(caller))
+    if child.text == "M.helper" then
+      helpers[#helpers + 1] = child
+    else
+      eq(child.text, "print")
+      prints[#prints + 1] = child
+    end
+  end
+  eq({ #helpers, #prints }, { 2, 1 })
+  eq(rawequal(helpers[1].cache, helpers[2].cache), true)
+  eq(helpers[1].cache.leaf, false)
+  eq(helpers[1].cache.location, { textDocument = { uri = callee_uri }, position = { line = 1, character = 11 } })
+  eq(prints[1].cache.leaf, true)
+
+  prints[1]:expand(function() end, true)
+  eq(#requests, 3)
+  helpers[1]:expand(function() end)
+  eq(#requests, 4)
+  eq(requests[4].params, { textDocument = { uri = callee_uri }, position = { line = 2, character = 2 } })
+  eq(vim.api.nvim_get_current_buf(), caller)
+  eq(vim.api.nvim_win_get_cursor(0), { 2, 2 })
+end
+
+T["allows switching fallback direction only when the client supports the other method"] = function()
+  local lsp = require("telescope-hierarchy.lsp")
+  local server = clients["textDocument/references"][1]
+  local supported = {}
+  local function supports(method)
+    return supported[method] == true
+  end
+  server.supports_method = vim.version().minor == 10 and supports
+    or function(_, method)
+      return supports(method)
+    end
+  new_tree()
+  eq(state.get("using_fallback"), true)
+  eq(lsp.fallback_can_switch(), false)
+  supported["textDocument/definition"] = true
+  eq(lsp.fallback_can_switch(), true)
+end
+
 return T

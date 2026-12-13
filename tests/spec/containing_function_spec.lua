@@ -143,6 +143,41 @@ end
 T["returns nil when a parser is unavailable without moving the cursor"] = function()
   local missing = buffer({ "target()" }, "hierarchy_missing_parser")
   eq(ts.containing_function(missing, 0, 0), nil)
+  eq(ts.function_calls(missing, 0, 0), nil)
+  unchanged()
+end
+
+T["collects a function's own calls in source order, targeting each callee identifier"] = function()
+  local bufnr = buffer({
+    "local function caller(arg)",
+    "  local a = helper()",
+    "  M.b:method(vim.fn.x(arg), function() anonymous() end)",
+    "  local function nested() hidden() end",
+    "end",
+  })
+  local fn = assert(ts.function_calls(bufnr, 0, 15))
+  eq(fn.name, "caller")
+  eq(fn.selection_range, { 0, 15, 0, 21 })
+  eq(fn.calls, {
+    { name = "helper", range = { 1, 12, 1, 18 } },
+    { name = "M.b:method", range = { 2, 6, 2, 12 } },
+    { name = "vim.fn.x", range = { 2, 20, 2, 21 } },
+  })
+  unchanged()
+end
+
+T["finds calls only from a function's name, including assigned functions"] = function()
+  local bufnr = buffer({
+    "local function caller()",
+    "  work()",
+    "end",
+    "M.assigned = function() print() end",
+  })
+  eq(ts.function_calls(bufnr, 1, 2), nil)
+  eq(ts.function_calls(bufnr, 0, 0), nil)
+  local assigned = assert(ts.function_calls(bufnr, 3, 2))
+  eq(assigned.name, "M.assigned")
+  eq(assigned.calls, { { name = "print", range = { 3, 24, 3, 29 } } })
   unchanged()
 end
 

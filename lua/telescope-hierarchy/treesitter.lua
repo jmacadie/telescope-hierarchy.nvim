@@ -5,6 +5,13 @@ local TreeSitter = {}
 ---@field range Range4 Zero-based byte coordinates, end-exclusive
 ---@field selection_range Range4 The callable identifier range, in the same byte coordinates
 
+---@param node TSNode
+---@return boolean
+local function is_function_node(node)
+  local node_type = node:type()
+  return node_type:find("function") ~= nil and node_type:find("call") == nil
+end
+
 ---Navigate outwards to the nearest function definition, not a function call.
 ---Do not skip anonymous functions: references inside them must not be attributed
 ---to an enclosing named function.
@@ -12,8 +19,7 @@ local TreeSitter = {}
 ---@return TSNode | nil
 local function find_outer_function_node(node)
   while node do
-    local node_type = node:type()
-    if node_type:find("function") and not node_type:find("call") then
+    if is_function_node(node) then
       return node
     end
     node = node:parent()
@@ -51,17 +57,10 @@ local function assigned_lua_function(outer)
   end
 end
 
----Find the nearest containing named function without changing buffers or cursors.
----Positions and returned ranges use Tree-sitter's zero-based byte coordinates.
----Returns nil if no named function or parser is available.
+---Parse a loaded buffer without changing buffers or cursors.
 ---@param bufnr integer
----@param row integer
----@param byte_col integer
----@return ContainingFunction | nil
-function TreeSitter.containing_function(bufnr, row, byte_col)
-  if bufnr == 0 then
-    bufnr = vim.api.nvim_get_current_buf()
-  end
+---@return string | nil lang
+local function parse(bufnr)
   if not vim.api.nvim_buf_is_loaded(bufnr) then
     return
   end
@@ -83,12 +82,16 @@ function TreeSitter.containing_function(bufnr, row, byte_col)
   if not parsed then
     return
   end
+  return lang
+end
 
-  local node = vim.treesitter.get_node({ bufnr = bufnr, pos = { row, byte_col }, lang = lang })
-  local outer = find_outer_function_node(node)
-  if not outer then
-    return
-  end
+---Describe a function definition node by its callable identifier.
+---@param bufnr integer
+---@param lang string
+---@param outer TSNode A function definition node
+---@return ContainingFunction | nil
+---@return TSNode | nil outer The function node, whose body holds the calls
+local function describe_function(bufnr, lang, outer)
   local names = outer:field("name")
   local target = #names == 1 and names[1] or nil
   ---@type TSNode | nil
@@ -112,7 +115,152 @@ function TreeSitter.containing_function(bufnr, row, byte_col)
     name = vim.treesitter.get_node_text(target, bufnr),
     range = { definition:range() },
     selection_range = { selection:range() },
-  }
+  },
+    outer
+end
+
+---Find the nearest containing named function without changing buffers or cursors.
+---Positions and returned ranges use Tree-sitter's zero-based byte coordinates.
+---Returns nil if no named function or parser is available.
+---@param bufnr integer
+---@param row integer
+---@param byte_col integer
+---@return ContainingFunction | nil
+function TreeSitter.containing_function(bufnr, row, byte_col)
+  if bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  local lang = parse(bufnr)
+  if not lang then
+    return
+  end
+
+  local node = vim.treesitter.get_node({ bufnr = bufnr, pos = { row, byte_col }, lang = lang })
+  local outer = find_outer_function_node(node)
+  if not outer then
+    return
+  end
+  return (describe_function(bufnr, lang, outer))
+end
+
+---@param range Range4
+---@param row integer
+---@param byte_col integer
+---@return boolean
+local function range_contains(range, row, byte_col)
+  local after_start = row > range[1] or (row == range[1] and byte_col >= range[2])
+  local before_end = row < range[3] or (row == range[3] and byte_col <= range[4])
+  return after_start and before_end
+end
+
+---Find the function whose callable identifier is at the position. Unlike
+---`containing_function`, a position inside the function body does not match.
+---@param bufnr integer
+---@param lang string
+---@param row integer
+---@param byte_col integer
+---@return ContainingFunction | nil
+---@return TSNode | nil outer
+local function function_named_at(bufnr, lang, row, byte_col)
+  local current = vim.treesitter.get_node({ bufnr = bufnr, pos = { row, byte_col }, lang = lang })
+  while current do
+    ---@type TSNode[]
+    local candidates = {}
+    if is_function_node(current) then
+      candidates = { current }
+    elseif lang == "lua" and current:type() == "assignment_statement" then
+      -- The name of an assigned function is not inside the function node.
+      for child in current:iter_children() do
+        if child:type() == "expression_list" then
+          for _, value in ipairs(child:field("value")) do
+            if value:type() == "function_definition" then
+              table.insert(candidates, value)
+            end
+          end
+        end
+      end
+    end
+    for _, candidate in ipairs(candidates) do
+      local fn, outer = describe_function(bufnr, lang, candidate)
+      if fn and range_contains(fn.selection_range, row, byte_col) then
+        return fn, outer
+      end
+    end
+    current = current:parent()
+  end
+end
+
+---Narrow a callee expression to the identifier the language server can resolve,
+---e.g. `foo` in `M.foo`, `obj:foo` or `a::foo`.
+---@param node TSNode
+---@return TSNode
+local function callee_identifier(node)
+  local fields = { "method", "field", "property", "attribute", "name", "function" }
+  while node:named_child_count() > 0 do
+    local next_node
+    for _, field in ipairs(fields) do
+      next_node = node:field(field)[1]
+      if next_node then
+        break
+      end
+    end
+    node = next_node or node:named_child(node:named_child_count() - 1)
+  end
+  return node
+end
+
+---@class FunctionCall
+---@field name string The callee as written at the call site
+---@field range Range4 The callee identifier, in zero-based byte coordinates
+
+---@class FunctionCalls: ContainingFunction
+---@field calls FunctionCall[] Call sites in source order
+
+---Find the calls made directly by the function whose name is at the position.
+---Calls in nested functions belong to those functions, matching how incoming
+---references are attributed by `containing_function`.
+---Returns nil if no parser is available or no function is named at the position.
+---@param bufnr integer
+---@param row integer
+---@param byte_col integer
+---@return FunctionCalls | nil
+function TreeSitter.function_calls(bufnr, row, byte_col)
+  if bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  local lang = parse(bufnr)
+  if not lang then
+    return
+  end
+  local fn, outer = function_named_at(bufnr, lang, row, byte_col)
+  if not fn or not outer then
+    return
+  end
+
+  ---@type FunctionCall[]
+  local calls = {}
+  ---@param node TSNode
+  local function visit(node)
+    for child in node:iter_children() do
+      if child:named() and not is_function_node(child) then
+        if child:type():find("call") then
+          local callee = child:field("name")[1] or child:field("function")[1] or child:named_child(0)
+          if callee then
+            table.insert(calls, {
+              name = vim.treesitter.get_node_text(callee, bufnr),
+              range = { callee_identifier(callee):range() },
+            })
+          end
+        end
+        visit(child)
+      end
+    end
+  end
+  visit(outer)
+
+  ---@cast fn FunctionCalls
+  fn.calls = calls
+  return fn
 end
 
 return TreeSitter
