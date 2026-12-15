@@ -175,4 +175,20 @@ T["uses the caller's file for outgoing call sites"] = function()
   eq(node.children[1].cache.location.textDocument.uri, uri .. ".other")
 end
 
+T["reports a synchronously completed search exactly once"] = function()
+  local node = root()
+  lsp.get_calls = function(_, each_cb, final_cb)
+    each_cb({})
+    final_cb()
+  end
+  local callbacks = {}
+  node:expand(function(_, is_pending)
+    table.insert(callbacks, is_pending and "pending" or "done")
+  end)
+  lsp.get_calls = original_get_calls
+  eq(node.cache.searched, "Yes")
+  eq(callbacks, { "done" })
+  eq(#pending, 0)
+end
+
 return T

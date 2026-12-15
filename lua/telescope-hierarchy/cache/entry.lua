@@ -94,7 +94,9 @@ function CacheEntry:find_children(each_cb, final_cb)
   -- Pass true as this cb is only ever to trigger the refresh of the UI
   -- tree and never to run any processing that is intended for once the
   -- children have been async resolved by the LSP
-  final_cb(true)
+  if self.searched == "Pending" then
+    final_cb(true)
+  end
 end
 
 ---Determine if this cache entry has the same location
