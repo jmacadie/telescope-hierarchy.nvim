@@ -2,6 +2,7 @@ local lsp_uri = require("telescope-hierarchy.uri")
 local ts = require("telescope-hierarchy.treesitter")
 local lsp_client = require("telescope-hierarchy.lsp.client")
 local position = require("telescope-hierarchy.lsp.position")
+local locate = require("telescope-hierarchy.lsp.fallback.locate")
 
 local M = {}
 
@@ -26,33 +27,6 @@ local function first_definition(result)
   return first
 end
 
----Resolve a definition location to the function it names.
----@param location lsp.Location
----@param encoding string
----@return lsp.CallHierarchyItem | nil
-local function find_named_function(location, encoding)
-  local bufnr = lsp_uri.load_buf(location.uri)
-  if not bufnr then
-    return
-  end
-  local start = location.range.start
-  local text = vim.api.nvim_buf_get_lines(bufnr, start.line, start.line + 1, false)[1]
-  if not text then
-    return
-  end
-  local target = ts.named_function(bufnr, start.line, position.to_byte_col(text, start.character, encoding))
-  if not target then
-    return
-  end
-  return {
-    name = target.name,
-    uri = location.uri,
-    kind = vim.lsp.protocol.SymbolKind.Function,
-    range = position.to_lsp_range(bufnr, target.range, encoding),
-    selectionRange = position.to_lsp_range(bufnr, target.selection_range, encoding),
-  }
-end
-
 ---@class ResolvedCallSite
 ---@field name string The callee as written at the call site
 ---@field range lsp.Range The callee identifier at the call site
@@ -70,7 +44,7 @@ local function call_sites_to_calls(uri, sites, encoding)
   local calls = {}
 
   for _, site in ipairs(sites) do
-    local callee = site.definition and find_named_function(site.definition, encoding)
+    local callee = site.definition and locate.function_item(site.definition, encoding, ts.named_function)
     local unresolved = callee == nil
     local key
     if callee then
