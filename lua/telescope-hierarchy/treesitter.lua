@@ -149,7 +149,7 @@ end
 ---@return boolean
 local function range_contains(range, row, byte_col)
   local after_start = row > range[1] or (row == range[1] and byte_col >= range[2])
-  local before_end = row < range[3] or (row == range[3] and byte_col <= range[4])
+  local before_end = row < range[3] or (row == range[3] and byte_col < range[4])
   return after_start and before_end
 end
 

@@ -211,6 +211,9 @@ T["names a function on its identifier without collecting its calls"] = function(
   eq(fn.name, "caller")
   eq(fn.calls, nil)
   eq(ts.named_function(bufnr, 1, 2), nil)
+  -- The selection range is end-exclusive, so the `(` just after `caller` does not match.
+  eq(ts.named_function(bufnr, 0, 21), nil)
+  eq(assert(ts.named_function(bufnr, 0, 20)).name, "caller")
   eq(assert(ts.named_function(bufnr, 3, 2)).name, "M.assigned")
   unchanged()
 end
