@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local test = require("mini.test")
 local eq = test.expect.equality
 local ts = require("telescope-hierarchy.treesitter")
@@ -224,7 +225,7 @@ local function resolve(locations, encoding, before_response)
   lsp.init(client, current, mode.CALL, direction.INCOMING, true)
   local calls, batch_count = {}, 0
   lsp.get_calls(
-    { textDocument = { uri = vim.uri_from_bufnr(current) }, position = { line = 0, character = 0 } },
+    { textDocument = { uri = lsp_uri.from_buf(current) }, position = { line = 0, character = 0 } },
     function(batch)
       batch_count = batch_count + 1
       calls = batch
@@ -249,7 +250,7 @@ T["loads referenced files in the background and groups call sites without docume
   local filename = vim.fn.tempname() .. ".lua"
   table.insert(files, filename)
   eq(vim.fn.writefile({ "local function caller()", "  target()", "  target()", "end" }, filename), 0)
-  local uri = vim.uri_from_fname(filename)
+  local uri = lsp_uri.from_fname(filename)
   eq(vim.fn.bufnr(filename), -1)
   local locations = { reference(uri, 1, 2), reference(uri, 2, 2) }
   local calls = resolve(locations, "utf-16")
@@ -265,7 +266,7 @@ end
 T["delivers callers in first-reference order and groups interleaved call sites"] = function()
   local nested = nested_buffer()
   vim.api.nvim_buf_set_name(nested, vim.fn.tempname() .. ".lua")
-  local uri = vim.uri_from_bufnr(nested)
+  local uri = lsp_uri.from_buf(nested)
   local locations = { reference(uri, 4, 2, 5), reference(uri, 2, 4), reference(uri, 4, 2, 5) }
   local calls = resolve(locations, "utf-16")
   eq(#calls, 2)
@@ -297,7 +298,7 @@ T["retains the requesting client's encoding when another client is initialised b
     resolved_byte_col = byte_col
     return originals.containing_function(bufnr, row, byte_col)
   end
-  local location = reference(vim.uri_from_bufnr(unicode), 0, ref_byte - 4)
+  local location = reference(lsp_uri.from_buf(unicode), 0, ref_byte - 4)
   local calls = resolve({ location }, "utf-16", function()
     lsp.init({ offset_encoding = "utf-8" }, current, mode.CALL, direction.INCOMING, true)
   end)
@@ -347,7 +348,7 @@ local function root_at(bufnr, row, byte_col, encoding, tree_direction, defer_sel
   end
   assert(root)
   eq(requested_position, root.cache.location)
-  eq(root.cache.location.textDocument.uri, vim.uri_from_bufnr(bufnr))
+  eq(root.cache.location.textDocument.uri, lsp_uri.from_buf(bufnr))
   return root
 end
 
@@ -361,7 +362,7 @@ for _, encoding in ipairs({ "utf-8", "utf-16", "utf-32" }) do
       resolved_byte_col = byte_col
       return originals.containing_function(bufnr, row, byte_col)
     end
-    local location = reference(vim.uri_from_bufnr(unicode), 0, ref_byte - 2 * adjustment)
+    local location = reference(lsp_uri.from_buf(unicode), 0, ref_byte - 2 * adjustment)
     local calls = resolve({ location }, encoding)
     eq(resolved_byte_col, ref_byte)
     eq(#calls, 1)
@@ -427,7 +428,7 @@ for _, qualified_name in ipairs({ "Tree.new", "Tree:new", "module.Tree.new", "mo
     eq(root.cache.location.position, { line = 0, character = name_col })
 
     lsp.get_calls = originals.get_calls
-    local location = reference(vim.uri_from_bufnr(bufnr), 1, 2)
+    local location = reference(lsp_uri.from_buf(bufnr), 1, 2)
     local calls = resolve({ location }, "utf-16")
     eq(#calls, 1)
     eq(calls[1].from.name, qualified_name)
@@ -452,7 +453,7 @@ T["expands an assigned caller using its own identifier rather than the original 
     "end",
   })
   vim.api.nvim_buf_set_name(source, vim.fn.tempname() .. ".lua")
-  local uri = vim.uri_from_bufnr(source)
+  local uri = lsp_uri.from_buf(source)
   local requests = {}
   local client = { name = "test", offset_encoding = "utf-16" }
   local function request(method, params, cb, bufnr)

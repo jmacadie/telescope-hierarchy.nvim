@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local test = require("mini.test")
 local eq = test.expect.equality
 local Tree = require("telescope-hierarchy.tree")
@@ -163,7 +164,7 @@ T["groups nested and same-line callers by their own identifiers"] = function()
     buffer({ "local function outer()", "  local function inner()", "    target()", "  end", "  target()", "end" })
   local first_col = assert(line:find("target", 1, true)) - 1
   local second_col = assert(line:find("target", first_col + 2, true)) - 1
-  local nested_uri, same_uri = vim.uri_from_bufnr(nested), vim.uri_from_bufnr(same_line)
+  local nested_uri, same_uri = lsp_uri.from_buf(nested), lsp_uri.from_buf(same_line)
   new_tree()
   eq(requests[1].method, "textDocument/references")
   reply(1, {
@@ -192,7 +193,7 @@ T["keeps unresolved references navigable but never queries them as callers"] = f
   local top_level = buffer({ "  target()" })
   local no_parser = buffer({ "  target()" }, "hierarchy_missing_parser")
   new_tree()
-  reply(1, { reference(vim.uri_from_bufnr(top_level), 0, 2), reference(vim.uri_from_bufnr(no_parser), 0, 2) })
+  reply(1, { reference(lsp_uri.from_buf(top_level), 0, 2), reference(lsp_uri.from_buf(no_parser), 0, 2) })
   eq(completed, 1)
   eq(#root.children, 2)
   local filenames = {}
@@ -222,7 +223,7 @@ end
 T["ignores flat symbols and makes zero document-symbol requests per URI on each expansion"] = function()
   local caller = buffer({ "local function caller()", "  target()", "  target()", "end" })
   local other = buffer({ "local function other()", "  target()", "end" })
-  local caller_uri, other_uri = vim.uri_from_bufnr(caller), vim.uri_from_bufnr(other)
+  local caller_uri, other_uri = lsp_uri.from_buf(caller), lsp_uri.from_buf(other)
   -- SymbolInformation has no enclosing function range. It must not be used to
   -- guess a caller from the nearest preceding symbol; resolution is Tree-sitter only.
   local flat_symbols = {
@@ -281,7 +282,7 @@ T["resolves outgoing calls through definitions and keeps unresolved callees as l
     "  local function nested() hidden() end",
     "end",
   })
-  local callee_uri, caller_uri = vim.uri_from_bufnr(callee), vim.uri_from_bufnr(caller)
+  local callee_uri, caller_uri = lsp_uri.from_buf(callee), lsp_uri.from_buf(caller)
   clients["textDocument/definition"] = clients["textDocument/references"]
   vim.api.nvim_set_current_buf(caller)
   vim.api.nvim_win_set_cursor(0, { 2, 2 })

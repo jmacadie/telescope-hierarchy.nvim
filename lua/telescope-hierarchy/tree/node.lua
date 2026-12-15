@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local state = require("telescope-hierarchy.state")
 local Path = require("plenary.path")
 
@@ -26,7 +27,7 @@ Node.__index = Node
 ---@return Node
 function Node.new(uri, text, lnum, col, cache)
   local node = {
-    filename = vim.uri_to_fname(uri),
+    filename = lsp_uri.to_fname(uri),
     text = text,
     lnum = lnum,
     col = col,
@@ -85,7 +86,7 @@ function Node:clone()
   if direction:is_incoming() then
     uri = self.cache.location.textDocument.uri
   else
-    uri = vim.uri_from_fname(self.filename)
+    uri = lsp_uri.from_fname(self.filename)
   end
 
   local clone = Node.new(uri, self.text, self.lnum, self.col, self.cache)

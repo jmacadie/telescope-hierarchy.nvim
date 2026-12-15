@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local test = require("mini.test")
 local eq = test.expect.equality
 local Node = require("telescope-hierarchy.tree.node")
@@ -7,7 +8,7 @@ local state = require("telescope-hierarchy.state")
 local direction = require("telescope-hierarchy.enums.direction")
 local lsp = require("telescope-hierarchy.lsp")
 
-local uri = vim.uri_from_fname(vim.fn.getcwd() .. "/example.lua")
+local uri = lsp_uri.from_fname(vim.fn.getcwd() .. "/example.lua")
 local function position(line, character, document_uri)
   return { textDocument = { uri = document_uri or uri }, position = { line = line, character = character or 0 } }
 end
@@ -170,7 +171,7 @@ T["uses the caller's file for outgoing call sites"] = function()
   local outgoing = call("callee", 10)
   outgoing.to.uri = uri .. ".other"
   complete(1, { outgoing })
-  eq(node.children[1].filename, vim.uri_to_fname(uri))
+  eq(node.children[1].filename, lsp_uri.to_fname(uri))
   eq(node.children[1].cache.location.textDocument.uri, uri .. ".other")
 end
 

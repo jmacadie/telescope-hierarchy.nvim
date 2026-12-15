@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local actions = require("telescope.actions")
 local actions_state = require("telescope.actions.state")
 -- local transform_mod = require("telescope.actions.mt").transform_mod
@@ -88,7 +89,7 @@ M.goto_definition = function(prompt_bufnr)
     ---@type Node
     local node = entry.value
     local loc = node.cache.location
-    local filename = vim.uri_to_fname(loc.textDocument.uri)
+    local filename = lsp_uri.to_fname(loc.textDocument.uri)
     local row = loc.position.line + 1
     local col = loc.position.character
 

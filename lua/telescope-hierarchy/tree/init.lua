@@ -18,7 +18,7 @@ local function create_root(bufnr, cursor, text)
     row, byte_col = target.selection_range[1], target.selection_range[2]
   end
 
-  local position = lsp.make_position_params(bufnr, row, byte_col)
+  local position = lsp.make_position(bufnr, row, byte_col)
   local cache_root = cache.add_root(text, position)
   -- Node locations use one-based byte columns; only LSP positions use its encoding.
   return node.new(position.textDocument.uri, text, row + 1, byte_col + 1, cache_root)

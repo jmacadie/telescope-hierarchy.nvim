@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local test = require("mini.test")
 local eq = test.expect.equality
 local lsp = require("telescope-hierarchy.lsp")
@@ -218,7 +219,7 @@ T["delivers one empty definition batch without requests when no function is name
   vim.api.nvim_set_option_value("filetype", "lua", { buf = bufnr })
   local events = {}
   -- A position in the body, not on the function name, must not search the body.
-  local body = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, position = { line = 1, character = 2 } }
+  local body = { textDocument = { uri = lsp_uri.from_buf(bufnr) }, position = { line = 1, character = 2 } }
   lsp.get_calls(body, function(calls)
     eq(calls, {})
     table.insert(events, "batch")
@@ -237,7 +238,7 @@ T["reports definition errors, keeps the callee as a leaf and completes once afte
   vim.api.nvim_buf_set_name(bufnr, vim.fn.tempname() .. ".lua")
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local function caller()", "  one()", "  two()", "end" })
   vim.api.nvim_set_option_value("filetype", "lua", { buf = bufnr })
-  local uri = vim.uri_from_bufnr(bufnr)
+  local uri = lsp_uri.from_buf(bufnr)
   local batches, finished = {}, 0
   lsp.get_calls({ textDocument = { uri = uri }, position = { line = 0, character = 15 } }, function(calls)
     table.insert(batches, calls)
@@ -262,6 +263,49 @@ T["reports definition errors, keeps the callee as a leaf and completes once afte
   end
   eq(names, { "one", "two" })
   vim.api.nvim_buf_delete(bufnr, { force = true })
+end
+
+T["retries prepareCallHierarchy once the clangd file is loaded into a buffer"] = function()
+  state.set("direction", direction.INCOMING)
+  local path = vim.fn.tempname() .. ".lua"
+  vim.fn.writefile({ "local function f() end" }, path)
+  local uri = lsp_uri.from_fname(path)
+  lsp.get_calls(
+    { textDocument = { uri = uri }, position = { line = 0, character = 0 } },
+    function() end,
+    function() end
+  )
+  respond(1, { code = -32602, message = "not added" }, nil)
+  eq(#requests, 2)
+  eq(requests[2].method, "textDocument/prepareCallHierarchy")
+  eq(vim.api.nvim_buf_is_loaded(vim.fn.bufnr(path)), true)
+  vim.api.nvim_buf_delete(vim.fn.bufnr(path), { force = true })
+  vim.fn.delete(path)
+end
+
+T["stops with an empty result and a notification when clangd's file cannot be loaded"] = function()
+  state.set("direction", direction.INCOMING)
+  local batches = {}
+  local original_load = lsp_uri.load_buf
+  lsp_uri.load_buf = function()
+    return nil
+  end
+  local finished = 0
+  lsp.get_calls(
+    { textDocument = { uri = "file:///unloadable.lua" }, position = { line = 0, character = 0 } },
+    function(calls)
+      table.insert(batches, calls)
+    end,
+    function()
+      finished = finished + 1
+    end
+  )
+  respond(1, { code = -32602, message = "not added" }, nil)
+  lsp_uri.load_buf = original_load
+  eq(#requests, 1)
+  eq(batches, {})
+  eq(finished, 1)
+  eq(#notifications, 1)
 end
 
 return T

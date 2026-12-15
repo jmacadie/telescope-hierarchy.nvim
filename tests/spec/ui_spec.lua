@@ -1,3 +1,4 @@
+local lsp_uri = require("telescope-hierarchy.uri")
 local test = require("mini.test")
 local eq = test.expect.equality
 local ui = require("telescope-hierarchy.ui")
@@ -36,7 +37,7 @@ local T = test.new_set({
 })
 
 local function node(leaf)
-  local uri = vim.uri_from_fname(vim.fn.getcwd() .. "/example.lua")
+  local uri = lsp_uri.from_fname(vim.fn.getcwd() .. "/example.lua")
   local location = { textDocument = { uri = uri }, position = { line = 0, character = 0 } }
   local entry = Entry.add_root("reference", location)
   entry.leaf = leaf or false
