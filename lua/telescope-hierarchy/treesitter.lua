@@ -190,6 +190,24 @@ local function function_named_at(bufnr, lang, row, byte_col)
   end
 end
 
+---Find the named function whose callable identifier is at the position, without
+---requiring the position to be inside its body. Returns nil if no parser is available
+---or no function is named at the position.
+---@param bufnr integer
+---@param row integer
+---@param byte_col integer
+---@return ContainingFunction | nil
+function TreeSitter.named_function(bufnr, row, byte_col)
+  if bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  local lang = parse(bufnr)
+  if not lang then
+    return
+  end
+  return (function_named_at(bufnr, lang, row, byte_col))
+end
+
 ---Narrow a callee expression to the identifier the language server can resolve,
 ---e.g. `foo` in `M.foo`, `obj:foo` or `a::foo`.
 ---@param node TSNode

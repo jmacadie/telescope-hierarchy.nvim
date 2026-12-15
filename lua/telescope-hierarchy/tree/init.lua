@@ -12,7 +12,8 @@ local Tree = {}
 ---@return Node
 local function create_root(bufnr, cursor, text)
   local row, byte_col = cursor[1] - 1, cursor[2]
-  local target = ts.containing_function(bufnr, row, byte_col)
+  -- The cursor may sit on the name of an assigned function, outside its body
+  local target = ts.containing_function(bufnr, row, byte_col) or ts.named_function(bufnr, row, byte_col)
   if target then
     text = target.name
     row, byte_col = target.selection_range[1], target.selection_range[2]

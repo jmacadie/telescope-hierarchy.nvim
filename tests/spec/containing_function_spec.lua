@@ -427,6 +427,14 @@ T["retains the original root position outside a function or without a parser"] =
   eq(root.cache.location.position, { line = 0, character = 2 })
 end
 
+T["names a root on an assigned function's identifier by its qualified name"] = function()
+  local assigned = buffer({ "M.assigned = function() print() end" })
+  local root = root_at(assigned, 0, 2, "utf-16")
+  eq(root.text, "M.assigned")
+  eq({ root.lnum, root.col }, { 1, 3 })
+  eq(root.cache.location.position, { line = 0, character = 2 })
+end
+
 for _, qualified_name in ipairs({ "Tree.new", "Tree:new", "module.Tree.new", "module.Tree:new" }) do
   local declaration = "function " .. qualified_name .. "()"
   local name_col = assert(declaration:find("new", 1, true)) - 1
