@@ -1,5 +1,6 @@
 local lsp_uri = require("telescope-hierarchy.uri")
 local lsp_client = require("telescope-hierarchy.lsp.client")
+local compat = require("telescope-hierarchy.compat")
 
 local M = {}
 
@@ -13,7 +14,7 @@ function M.to_byte_col(text, character, encoding)
   if encoding == "utf-8" then
     return character
   end
-  if vim.version().minor == 10 then
+  if compat.nvim_010 then
     return vim.str_byteindex(text, character, encoding == "utf-16") ---@diagnostic disable-line:param-type-mismatch
   end
   return vim.str_byteindex(text, encoding, character, false)
@@ -28,7 +29,7 @@ function M.to_lsp_position(bufnr, row, byte_col, encoding)
   local text = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
   local character = byte_col
   if encoding ~= "utf-8" then
-    if vim.version().minor == 10 then
+    if compat.nvim_010 then
       local utf32, utf16 = vim.str_utfindex(text, byte_col) ---@diagnostic disable-line:param-type-mismatch
       character = encoding == "utf-16" and utf16 or utf32
     else

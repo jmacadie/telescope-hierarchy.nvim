@@ -2,6 +2,7 @@ local state = require("telescope-hierarchy.state")
 local references = require("telescope-hierarchy.lsp.fallback.references")
 local definitions = require("telescope-hierarchy.lsp.fallback.definitions")
 local lsp_client = require("telescope-hierarchy.lsp.client")
+local compat = require("telescope-hierarchy.compat")
 
 local M = {}
 
@@ -18,7 +19,7 @@ function M.can_switch()
   local client, bufnr = assert(lsp_client.get_state())
   local direction = assert(state.direction()):switch()
   local method = M.method(direction)
-  if vim.version().minor == 10 then
+  if compat.nvim_010 then
     return client.supports_method(method, { bufnr = bufnr }) ---@diagnostic disable-line:param-type-mismatch
   end
   return client:supports_method(method, bufnr)

@@ -1,4 +1,5 @@
 local state = require("telescope-hierarchy.state")
+local compat = require("telescope-hierarchy.compat")
 
 local M = {}
 
@@ -60,8 +61,7 @@ function M.make_request(method, params, callback)
     callback(result)
   end
 
-  local version = vim.version()
-  if version.minor == 10 then
+  if compat.nvim_010 then
     -- The disables are for me on nightly, to silence the Lua LS diagnostics about calling this
     -- function incorrectly
     client.request(method, params, process_result, bufnr) ---@diagnostic disable-line:param-type-mismatch
