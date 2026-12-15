@@ -8,7 +8,8 @@ local M = {}
 ---@async
 ---@param position lsp.TextDocumentPositionParams: The location in the code to search from
 ---@param callback fun(items: lsp.CallHierarchyItem[])
-local function prepare_call_hierarchy(position, callback)
+---@param retried? boolean Whether the file has already been loaded and prepare retried once
+local function prepare_call_hierarchy(position, callback, retried)
   -- We should not proceed with call hierarchy when if the LSP is in type hierarchy mode
   local mode = assert(state.mode())
   if not mode:is_call() then
@@ -23,7 +24,7 @@ local function prepare_call_hierarchy(position, callback)
   ---@param err? lsp.ResponseError
   local catch_clangd_non_added_error = function(result, err)
     if err then
-      if err.code == -32602 then
+      if err.code == -32602 and not retried then
         --load the file into a background buffer...
         if not lsp_uri.load_buf(position.textDocument.uri) then
           vim.notify("Could not load the file for call hierarchy", vim.log.levels.ERROR)
@@ -31,9 +32,10 @@ local function prepare_call_hierarchy(position, callback)
           return
         end
         --& go again
-        prepare_call_hierarchy(position, callback)
+        prepare_call_hierarchy(position, callback, true)
       else
-        -- For any other type of error warn & carry on with an empty list
+        -- For any other type of error (or a repeat InvalidParams after the
+        -- file was loaded) warn & carry on with an empty list
         vim.notify(err.message, vim.log.levels.ERROR)
         callback({})
       end

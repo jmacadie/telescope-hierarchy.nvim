@@ -6,7 +6,7 @@ local state = require("telescope-hierarchy.state")
 local direction = require("telescope-hierarchy.enums.direction")
 local mode = require("telescope-hierarchy.enums.mode")
 
-local saved_state, original_notify, requests, notifications
+local saved_state, original_notify, original_load_buf, requests, notifications
 local position = { textDocument = { uri = "file:///example.lua" }, position = { line = 0, character = 0 } }
 local function respond(index, err, result)
   local responded = false
@@ -28,6 +28,7 @@ local T = test.new_set({
       THGlobalState = {}
       requests, notifications = {}, {}
       original_notify = vim.notify
+      original_load_buf = lsp_uri.load_buf
       vim.notify = function(message)
         table.insert(notifications, message)
       end
@@ -47,6 +48,7 @@ local T = test.new_set({
     end,
     post_case = function()
       vim.notify = original_notify
+      lsp_uri.load_buf = original_load_buf
       THGlobalState = saved_state
     end,
   },
@@ -286,7 +288,6 @@ end
 T["stops with an empty result and a notification when clangd's file cannot be loaded"] = function()
   state.set("direction", direction.INCOMING)
   local batches = {}
-  local original_load = lsp_uri.load_buf
   lsp_uri.load_buf = function()
     return nil
   end
@@ -301,11 +302,36 @@ T["stops with an empty result and a notification when clangd's file cannot be lo
     end
   )
   respond(1, { code = -32602, message = "not added" }, nil)
-  lsp_uri.load_buf = original_load
   eq(#requests, 1)
   eq(batches, {})
   eq(finished, 1)
   eq(#notifications, 1)
+end
+
+T["stops after one retry when clangd repeats InvalidParams for a loaded file"] = function()
+  state.set("direction", direction.INCOMING)
+  local path = vim.fn.tempname() .. ".lua"
+  vim.fn.writefile({ "local function f() end" }, path)
+  local batches, finished = {}, 0
+  lsp.get_calls(
+    { textDocument = { uri = lsp_uri.from_fname(path) }, position = { line = 0, character = 0 } },
+    function(calls)
+      table.insert(batches, calls)
+    end,
+    function()
+      finished = finished + 1
+    end
+  )
+  respond(1, { code = -32602, message = "not added" }, nil)
+  eq(#requests, 2)
+  respond(2, { code = -32602, message = "still invalid" }, nil)
+  eq(#requests, 2)
+  eq(batches, {})
+  eq(finished, 1)
+  eq(#notifications, 1)
+  eq(notifications[1], "still invalid")
+  vim.api.nvim_buf_delete(vim.fn.bufnr(path), { force = true })
+  vim.fn.delete(path)
 end
 
 return T
