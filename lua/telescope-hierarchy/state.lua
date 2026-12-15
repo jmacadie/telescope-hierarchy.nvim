@@ -1,7 +1,6 @@
 THGlobalState = THGlobalState or {}
 
 local state = {}
-state.__index = state
 
 ---Set a key in the global state to a value
 ---@param key string

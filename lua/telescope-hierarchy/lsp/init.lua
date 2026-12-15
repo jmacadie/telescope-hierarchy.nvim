@@ -11,7 +11,6 @@ local fallback = require("telescope-hierarchy.lsp.fallback")
 ---@class HierarchyOutgoingCall: lsp.CallHierarchyOutgoingCall, HierarchyCallMetadata
 
 local lsp = {}
-lsp.__index = lsp
 
 ---Create a new LSP instance, which will cache all the info to make repeated
 ---requests to the LSP client
