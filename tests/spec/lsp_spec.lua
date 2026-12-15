@@ -215,7 +215,7 @@ T["delivers one empty definition batch without requests when no function is name
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(bufnr, vim.fn.tempname() .. ".lua")
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local function caller()", "  work()", "end" })
-  vim.bo[bufnr].filetype = "lua"
+  vim.api.nvim_set_option_value("filetype", "lua", { buf = bufnr })
   local events = {}
   -- A position in the body, not on the function name, must not search the body.
   local body = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, position = { line = 1, character = 2 } }
@@ -236,7 +236,7 @@ T["reports definition errors, keeps the callee as a leaf and completes once afte
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(bufnr, vim.fn.tempname() .. ".lua")
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local function caller()", "  one()", "  two()", "end" })
-  vim.bo[bufnr].filetype = "lua"
+  vim.api.nvim_set_option_value("filetype", "lua", { buf = bufnr })
   local uri = vim.uri_from_bufnr(bufnr)
   local batches, finished = {}, 0
   lsp.get_calls({ textDocument = { uri = uri }, position = { line = 0, character = 15 } }, function(calls)
