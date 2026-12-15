@@ -167,6 +167,24 @@ T["collects a function's own calls in source order, targeting each callee identi
   unchanged()
 end
 
+T["skips indirect and dynamic callees but still records the calls inside them"] = function()
+  local bufnr = buffer({
+    "local function caller(t, k)",
+    "  get_fn()(arg)",
+    "  t[k]()",
+    "  t[f()]()",
+    "  known()",
+    "end",
+  })
+  local fn = assert(ts.function_calls(bufnr, 0, 15))
+  eq(fn.calls, {
+    { name = "get_fn", range = { 1, 2, 1, 8 } },
+    { name = "f", range = { 3, 4, 3, 5 } },
+    { name = "known", range = { 4, 2, 4, 7 } },
+  })
+  unchanged()
+end
+
 T["finds calls only from a function's name, including assigned functions"] = function()
   local bufnr = buffer({
     "local function caller()",

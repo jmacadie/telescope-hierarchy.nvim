@@ -209,6 +209,18 @@ local function callee_identifier(node)
   return node
 end
 
+---Indirect callees have no single identifier to resolve: `get_fn()` in
+---`get_fn()(arg)` is itself a call, and `t[k]` in `t[k]()` is a dynamic key.
+---The inner call is still visited on its own, so only the outer call is skipped.
+---@param callee TSNode
+---@return boolean
+local function is_indirect_callee(callee)
+  local callee_type = callee:type()
+  return callee_type:find("call") ~= nil
+    or callee_type == "bracket_index_expression"
+    or callee_type == "subscript_expression"
+end
+
 ---@class FunctionCall
 ---@field name string The callee as written at the call site
 ---@field range Range4 The callee identifier, in zero-based byte coordinates
@@ -245,7 +257,7 @@ function TreeSitter.function_calls(bufnr, row, byte_col)
       if child:named() and not is_function_node(child) then
         if child:type():find("call") then
           local callee = child:field("name")[1] or child:field("function")[1] or child:named_child(0)
-          if callee then
+          if callee and not is_indirect_callee(callee) then
             table.insert(calls, {
               name = vim.treesitter.get_node_text(callee, bufnr),
               range = { callee_identifier(callee):range() },
