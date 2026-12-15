@@ -200,6 +200,21 @@ T["finds calls only from a function's name, including assigned functions"] = fun
   unchanged()
 end
 
+T["names a function on its identifier without collecting its calls"] = function()
+  local bufnr = buffer({
+    "local function caller()",
+    "  work()",
+    "end",
+    "M.assigned = function() print() end",
+  })
+  local fn = assert(ts.named_function(bufnr, 0, 15))
+  eq(fn.name, "caller")
+  eq(fn.calls, nil)
+  eq(ts.named_function(bufnr, 1, 2), nil)
+  eq(assert(ts.named_function(bufnr, 3, 2)).name, "M.assigned")
+  unchanged()
+end
+
 T["reparses background buffers after edits without relying on a highlighter"] = function()
   local nested = nested_buffer()
   eq(vim.treesitter.highlighter.active[nested], nil)

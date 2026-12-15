@@ -40,7 +40,7 @@ local function find_named_function(location, encoding)
   if not text then
     return
   end
-  local target = ts.function_calls(bufnr, start.line, position.to_byte_col(text, start.character, encoding))
+  local target = ts.named_function(bufnr, start.line, position.to_byte_col(text, start.character, encoding))
   if not target then
     return
   end
